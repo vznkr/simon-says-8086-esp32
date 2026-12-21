@@ -1,7 +1,3 @@
-
-
-https://github.com/user-attachments/assets/76a26bdd-9abe-4264-bf35-4a1f4c2e7e32
-
 # Simon Says — Intel 8086 (ESA 86/88-3) × ESP32 Interactive Memory Game
 
 **King Faisal University · College of Computer Sciences & Information Technology (CCSIT)**  
@@ -30,11 +26,7 @@ An interactive **10-level Simon Says memory game** centered on the legacy **Inte
 
 Watch the live laboratory hardware demonstration (**ESA 86/88-3** on `COM3`, **38-pin ESP32 breadboard** on `COM4`, and the synchronized local web dashboard):
 
-<p align="center">
-  <a href="demo/simon_says_lab_demo.mp4">
-    <img src="demo/demo_thumbnail.png" alt="Watch Live Hardware Demo Video (720p HD)" width="85%" />
-  </a>
-</p>
+https://github.com/user-attachments/assets/76a26bdd-9abe-4264-bf35-4a1f4c2e7e32
 
 - **Direct Video File (`720p HD`, `22.9 s`):** [demo/simon_says_lab_demo.mp4](demo/simon_says_lab_demo.mp4)
 
