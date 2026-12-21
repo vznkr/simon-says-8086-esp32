@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/76a26bdd-9abe-4264-bf35-4a1f4c2e7e32
+
 # Simon Says — Intel 8086 (ESA 86/88-3) × ESP32 Interactive Memory Game
 
 **King Faisal University · College of Computer Sciences & Information Technology (CCSIT)**  
