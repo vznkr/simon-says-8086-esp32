@@ -1,0 +1,335 @@
+     1                                  ; Simon Says - Intel 8086 Authoritative Game Engine (ESA 86/88-3)
+     2                                  ; Assemble: nasm -f bin simon.asm -o simon.bin  |  Load/Run: G 0000:2500
+     3                                  ; Serial: DUART Ch.A (9600 8N2)  |  PC->8086: S, P, T, H, 0..3
+     4                                  ; 8086->PC (CR LF): R<L><V><seq>, Y<L><V>, K<L><V>, W<L><V>, G<L><V>, H<L><V>
+     5                                  
+     6                                  bits 16
+     7                                  cpu 8086
+     8                                  org 2500h
+     9                                  
+    10                                  DUART_SR    equ 0FFA2h      ; DUART Ch.A status (bit 0=RxRDY, bit 2=TxRDY)
+    11                                  DUART_DATA  equ 0FFA6h      ; DUART Ch.A RHR/THR data register
+    12                                  PPI_PA      equ 0FFD8h      ; 8255 Port A -> 20x4 LCD data bus D0..D7
+    13                                  PPI_PC      equ 0FFDCh      ; 8255 Port C -> LCD control strobes
+    14                                  PPI_CTL     equ 0FFDEh      ; 8255 control register (80h = all outputs)
+    15                                  LCD_DELAY   equ 0600h       ; ~3.3 ms busy-wait per LCD write @ 8 MHz
+    16                                  MAX_LEVEL   equ 10
+    17                                  START_LIVES equ 3
+    18                                  SEED_INIT   equ 0ACE1h
+    19                                  LFSR_TAPS   equ 0B400h      ; 16-bit maximal-length Galois LFSR
+    20                                  
+    21                                  %macro JE_FAR 1
+    22                                      jne %%skip
+    23                                      jmp %1
+    24                                  %%skip:
+    25                                  %endmacro
+    26                                  
+    27                                  start:
+    28 00000000 0E                          push cs
+    29 00000001 1F                          pop ds
+    30 00000002 FC                          cld
+    31 00000003 C606[0B02]00                mov byte [active], 0
+    32 00000008 C706[0C02]E1AC              mov word [seed], SEED_INIT
+    33                                  
+    34 0000000E BADEFF                      mov dx, PPI_CTL         ; Init 8255 PPI + HD44780 20x4 LCD
+    35 00000011 B080                        mov al, 80h
+    36 00000013 EE                          out dx, al
+    37 00000014 B038                        mov al, 38h             ; 8-bit, 2-line (4-line 20x4)
+    38 00000016 E8BC01                      call lcd_cmd
+    39 00000019 B00C                        mov al, 0Ch             ; Display ON, cursor OFF
+    40 0000001B E8B701                      call lcd_cmd
+    41 0000001E B001                        mov al, 01h             ; Clear display
+    42 00000020 E8B201                      call lcd_cmd
+    43 00000023 B006                        mov al, 06h             ; Entry mode: increment
+    44 00000025 E8AD01                      call lcd_cmd
+    45 00000028 BE[2A02]                    mov si, msg_ready
+    46 0000002B E84A01                      call lcd_screen
+    47                                  
+    48                                  main_loop:
+    49 0000002E E80301                      call uart_rx
+    50 00000031 3C53                        cmp al, 'S'
+    51                                      JE_FAR cmd_start
+    22 00000033 7503                <1>  jne %%skip
+    23 00000035 E99E00              <1>  jmp %1
+    24                              <1> %%skip:
+    52 00000038 3C48                        cmp al, 'H'
+    53                                      JE_FAR cmd_hello
+    22 0000003A 7503                <1>  jne %%skip
+    23 0000003C E98100              <1>  jmp %1
+    24                              <1> %%skip:
+    54 0000003F 803E[0B02]01                cmp byte [active], 1    ; Ignore game inputs while idle
+    55 00000044 75E8                        jne main_loop
+    56 00000046 3C50                        cmp al, 'P'
+    57                                      JE_FAR cmd_play
+    22 00000048 7502                <1>  jne %%skip
+    23 0000004A EB7C                <1>  jmp %1
+    24                              <1> %%skip:
+    58 0000004C 3C54                        cmp al, 'T'
+    59                                      JE_FAR on_wrong
+    22 0000004E 7502                <1>  jne %%skip
+    23 00000050 EB41                <1>  jmp %1
+    24                              <1> %%skip:
+    60 00000052 3C30                        cmp al, '0'
+    61 00000054 72D8                        jb main_loop
+    62 00000056 3C33                        cmp al, '3'
+    63 00000058 77D4                        ja main_loop
+    64                                  
+    65                                  check_answer:
+    66 0000005A 30FF                        xor bh, bh
+    67 0000005C 8A1E[0A02]                  mov bl, [pos]
+    68 00000060 3A87[0E02]                  cmp al, [seq+bx]
+    69 00000064 752D                        jne on_wrong
+    70 00000066 FE06[0A02]                  inc byte [pos]
+    71 0000006A A0[0A02]                    mov al, [pos]
+    72 0000006D 3A06[0802]                  cmp al, [level]
+    73 00000071 7407                        je level_cleared
+    74 00000073 B04B                        mov al, 'K'             ; Partial sequence match
+    75 00000075 E8FB00                      call send_status
+    76 00000078 EBB4                        jmp main_loop
+    77                                  
+    78                                  level_cleared:
+    79 0000007A 803E[0802]0A                cmp byte [level], MAX_LEVEL
+    80                                      JE_FAR victory
+    22 0000007F 7502                <1>  jne %%skip
+    23 00000081 EB2A                <1>  jmp %1
+    24                              <1> %%skip:
+    81 00000083 FE06[0802]                  inc byte [level]
+    82 00000087 8A1E[0802]                  mov bl, [level]
+    83 0000008B 30FF                        xor bh, bh
+    84 0000008D 4B                          dec bx
+    85 0000008E E87F00                      call add_color
+    86 00000091 EB57                        jmp start_round
+    87                                  
+    88                                  on_wrong:
+    89 00000093 FE0E[0902]                  dec byte [lives]
+    90 00000097 7402                        jz game_lost
+    91 00000099 EB4F                        jmp start_round         ; Lives left: replay exact same sequence
+    92                                  
+    93                                  game_lost:
+    94 0000009B C606[0B02]00                mov byte [active], 0
+    95 000000A0 B047                        mov al, 'G'
+    96 000000A2 E8CE00                      call send_status
+    97 000000A5 BE[4D02]                    mov si, msg_lost
+    98 000000A8 E8CD00                      call lcd_screen
+    99 000000AB EB81                        jmp main_loop
+   100                                  
+   101                                  victory:
+   102 000000AD C606[0B02]00                mov byte [active], 0
+   103 000000B2 B057                        mov al, 'W'
+   104 000000B4 E8BC00                      call send_status
+   105 000000B7 BE[5702]                    mov si, msg_win
+   106 000000BA E8BB00                      call lcd_screen
+   107 000000BD E96EFF                      jmp main_loop
+   108                                  
+   109                                  cmd_hello:
+   110 000000C0 B048                        mov al, 'H'
+   111 000000C2 E8AE00                      call send_status
+   112 000000C5 E966FF                      jmp main_loop
+   113                                  
+   114                                  cmd_play:
+   115 000000C8 BE[4302]                    mov si, msg_play        ; Draw LCD first, then send 'Y' ready ack
+   116 000000CB E8AA00                      call lcd_screen
+   117 000000CE B059                        mov al, 'Y'
+   118 000000D0 E8A000                      call send_status
+   119 000000D3 E958FF                      jmp main_loop
+   120                                  
+   121                                  cmd_start:
+   122 000000D6 C606[0802]01                mov byte [level], 1
+   123 000000DB C606[0902]03                mov byte [lives], START_LIVES
+   124 000000E0 C606[0B02]01                mov byte [active], 1
+   125 000000E5 31DB                        xor bx, bx
+   126 000000E7 E82600                      call add_color
+   127                                  
+   128                                  start_round:
+   129 000000EA C606[0A02]00                mov byte [pos], 0
+   130 000000EF B052                        mov al, 'R'
+   131 000000F1 E86400                      call send_hdr
+   132 000000F4 31DB                        xor bx, bx
+   133                                  .send_seq:
+   134 000000F6 8A87[0E02]                  mov al, [seq+bx]
+   135 000000FA E84800                      call uart_tx
+   136 000000FD 43                          inc bx
+   137 000000FE 3A1E[0802]                  cmp bl, [level]
+   138 00000102 72F2                        jb .send_seq
+   139 00000104 E86300                      call send_crlf
+   140 00000107 BE[3602]                    mov si, msg_watch       ; Update LCD after serial frame is sent
+   141 0000010A E86B00                      call lcd_screen
+   142 0000010D E91EFF                      jmp main_loop
+   143                                  
+   144                                  ; Generate next pseudo-random color '0'..'3' via 8-step 16-bit Galois LFSR
+   145                                  add_color:
+   146 00000110 51                          push cx
+   147 00000111 A1[0C02]                    mov ax, [seed]
+   148 00000114 09C0                        or ax, ax
+   149 00000116 7503                        jnz .ok
+   150 00000118 B8E1AC                      mov ax, SEED_INIT
+   151                                  .ok:
+   152 0000011B B90800                      mov cx, 8
+   153                                  .step:
+   154 0000011E D1E8                        shr ax, 1
+   155 00000120 7303                        jnc .notap
+   156 00000122 3500B4                      xor ax, LFSR_TAPS
+   157                                  .notap:
+   158 00000125 E2F7                        loop .step
+   159 00000127 A3[0C02]                    mov [seed], ax
+   160 0000012A 2403                        and al, 03h
+   161 0000012C 0430                        add al, '0'
+   162 0000012E 8887[0E02]                  mov [seq+bx], al
+   163 00000132 59                          pop cx
+   164 00000133 C3                          ret
+   165                                  
+   166                                  ; Polled DUART Channel A I/O
+   167                                  uart_rx:
+   168 00000134 BAA2FF                      mov dx, DUART_SR
+   169                                  .wait:
+   170 00000137 FF06[0C02]                  inc word [seed]         ; Harvest timing entropy while idle
+   171 0000013B EC                          in al, dx
+   172 0000013C A801                        test al, 01h            ; RxRDY
+   173 0000013E 74F7                        jz .wait
+   174 00000140 BAA6FF                      mov dx, DUART_DATA
+   175 00000143 EC                          in al, dx
+   176 00000144 C3                          ret
+   177                                  
+   178                                  uart_tx:
+   179 00000145 50                          push ax
+   180 00000146 52                          push dx
+   181 00000147 BAA2FF                      mov dx, DUART_SR
+   182                                  .wait:
+   183 0000014A EC                          in al, dx
+   184 0000014B A804                        test al, 04h            ; TxRDY
+   185 0000014D 74FB                        jz .wait
+   186 0000014F 5A                          pop dx
+   187 00000150 58                          pop ax
+   188 00000151 52                          push dx
+   189 00000152 BAA6FF                      mov dx, DUART_DATA
+   190 00000155 EE                          out dx, al
+   191 00000156 5A                          pop dx
+   192 00000157 C3                          ret
+   193                                  
+   194                                  send_hdr:
+   195 00000158 E8EAFF                      call uart_tx
+   196 0000015B A0[0802]                    mov al, [level]
+   197 0000015E 0440                        add al, 'A'-1           ; 1..10 -> 'A'..'J'
+   198 00000160 E8E2FF                      call uart_tx
+   199 00000163 A0[0902]                    mov al, [lives]
+   200 00000166 0430                        add al, '0'
+   201 00000168 EBDB                        jmp uart_tx
+   202                                  
+   203                                  send_crlf:
+   204 0000016A B00D                        mov al, 13
+   205 0000016C E8D6FF                      call uart_tx
+   206 0000016F B00A                        mov al, 10
+   207 00000171 EBD2                        jmp uart_tx
+   208                                  
+   209                                  send_status:
+   210 00000173 E8E2FF                      call send_hdr
+   211 00000176 EBF2                        jmp send_crlf
+   212                                  
+   213                                  ; 20x4 HD44780 LCD driver (8255 Ports A & C, ESA 86/88-3 strobe patterns)
+   214                                  lcd_screen:
+   215 00000178 50                          push ax
+   216 00000179 56                          push si
+   217 0000017A B001                        mov al, 01h
+   218 0000017C E85600                      call lcd_cmd
+   219 0000017F B080                        mov al, 80h             ; Row 1: Title
+   220 00000181 E85100                      call lcd_cmd
+   221 00000184 56                          push si
+   222 00000185 BE[1802]                    mov si, msg_title
+   223 00000188 E83F00                      call lcd_puts
+   224 0000018B 5E                          pop si
+   225 0000018C B0C0                        mov al, 0C0h            ; Row 2: Status message
+   226 0000018E E84400                      call lcd_cmd
+   227 00000191 E83600                      call lcd_puts
+   228 00000194 B094                        mov al, 94h             ; Row 3: Level (1..10)
+   229 00000196 E83C00                      call lcd_cmd
+   230 00000199 BE[6002]                    mov si, msg_level
+   231 0000019C E82B00                      call lcd_puts
+   232 0000019F A0[0802]                    mov al, [level]
+   233 000001A2 3C0A                        cmp al, MAX_LEVEL
+   234 000001A4 7509                        jne .one
+   235 000001A6 B031                        mov al, '1'
+   236 000001A8 E83E00                      call lcd_data
+   237 000001AB B030                        mov al, '0'
+   238 000001AD EB02                        jmp .put
+   239                                  .one:
+   240 000001AF 0430                        add al, '0'
+   241                                  .put:
+   242 000001B1 E83500                      call lcd_data
+   243 000001B4 B0D4                        mov al, 0D4h            ; Row 4: Lives (0..3)
+   244 000001B6 E81C00                      call lcd_cmd
+   245 000001B9 BE[6802]                    mov si, msg_lives
+   246 000001BC E80B00                      call lcd_puts
+   247 000001BF A0[0902]                    mov al, [lives]
+   248 000001C2 0430                        add al, '0'
+   249 000001C4 E82200                      call lcd_data
+   250 000001C7 5E                          pop si
+   251 000001C8 58                          pop ax
+   252 000001C9 C3                          ret
+   253                                  
+   254                                  lcd_puts:
+   255 000001CA AC                          lodsb
+   256 000001CB 08C0                        or al, al
+   257 000001CD 7405                        jz .done
+   258 000001CF E81700                      call lcd_data
+   259 000001D2 EBF6                        jmp lcd_puts
+   260                                  .done:
+   261 000001D4 C3                          ret
+   262                                  
+   263                                  lcd_cmd:
+   264 000001D5 50                          push ax
+   265 000001D6 52                          push dx
+   266 000001D7 BAD8FF                      mov dx, PPI_PA
+   267 000001DA EE                          out dx, al
+   268 000001DB BADCFF                      mov dx, PPI_PC
+   269 000001DE B006                        mov al, 06h
+   270 000001E0 EE                          out dx, al
+   271 000001E1 B008                        mov al, 08h
+   272 000001E3 EE                          out dx, al
+   273 000001E4 30C0                        xor al, al
+   274 000001E6 EE                          out dx, al
+   275 000001E7 EB15                        jmp lcd_wait
+   276                                  
+   277                                  lcd_data:
+   278 000001E9 50                          push ax
+   279 000001EA 52                          push dx
+   280 000001EB BAD8FF                      mov dx, PPI_PA
+   281 000001EE EE                          out dx, al
+   282 000001EF BADCFF                      mov dx, PPI_PC
+   283 000001F2 B0F4                        mov al, 0F4h
+   284 000001F4 EE                          out dx, al
+   285 000001F5 B0F2                        mov al, 0F2h
+   286 000001F7 EE                          out dx, al
+   287 000001F8 B0FA                        mov al, 0FAh
+   288 000001FA EE                          out dx, al
+   289 000001FB B0F2                        mov al, 0F2h
+   290 000001FD EE                          out dx, al
+   291                                  lcd_wait:
+   292 000001FE 51                          push cx
+   293 000001FF B90006                      mov cx, LCD_DELAY
+   294                                  .spin:
+   295 00000202 E2FE                        loop .spin
+   296 00000204 59                          pop cx
+   297 00000205 5A                          pop dx
+   298 00000206 58                          pop ax
+   299 00000207 C3                          ret
+   300                                  
+   301                                  ; RAM Variables & LCD Strings
+   302 00000208 01                      level     db 1
+   303 00000209 03                      lives     db START_LIVES
+   304 0000020A 00                      pos       db 0
+   305 0000020B 00                      active    db 0
+   306 0000020C E1AC                    seed      dw SEED_INIT
+   307 0000020E 00<rep Ah>              seq       times MAX_LEVEL db 0
+   308 00000218 53494D4F4E20534159-     msg_title db 'SIMON SAYS - 8086', 0
+   308 00000221 53202D203830383600 
+   309 0000022A 505245535320535441-     msg_ready db 'PRESS START', 0
+   309 00000233 525400             
+   310 00000236 574154434820434F4C-     msg_watch db 'WATCH COLORS', 0
+   310 0000023F 4F525300           
+   311 00000243 594F5552205455524E-     msg_play  db 'YOUR TURN', 0
+   311 0000024C 00                 
+   312 0000024D 47414D45204F564552-     msg_lost  db 'GAME OVER', 0
+   312 00000256 00                 
+   313 00000257 594F552057494E2100      msg_win   db 'YOU WIN!', 0
+   314 00000260 4C4556454C3A2000        msg_level db 'LEVEL: ', 0
+   315 00000268 4C495645533A2000        msg_lives db 'LIVES: ', 0

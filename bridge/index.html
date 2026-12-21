@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simon Says — Intel 8086 × ESP32</title>
+  <style>
+    :root { --bg:#0b1120; --card:#131c31; --bdr:#26334d; --txt:#f1f5f9; --mut:#94a3b8; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:18px; display:flex; justify-content:center; }
+    main { width:100%; max-width:860px; display:flex; flex-direction:column; gap:14px; }
+    .box { background:var(--card); border:1px solid var(--bdr); border-radius:12px; padding:14px 16px; }
+    .row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+    h1 { font-size:1.2rem; letter-spacing:.06em; }
+    .sub { font-size:.78rem; color:var(--mut); }
+    .pill { font-size:.74rem; padding:4px 10px; border-radius:99px; border:1px solid var(--bdr); color:var(--mut); }
+    .pill.ok { color:#86efac; border-color:#16a34a; }
+    .pill.mode { color:#7dd3fc; border-color:#0284c7; }
+    .hud { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+    .lbl { font-size:.68rem; text-transform:uppercase; letter-spacing:.1em; color:var(--mut); }
+    .val { font-size:1.45rem; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+    .bar { height:7px; background:#1e293b; border-radius:99px; overflow:hidden; margin-top:6px; }
+    .fill { height:100%; width:0%; background:#38bdf8; transition:width .08s linear; }
+    .fill.warn { background:#f59e0b; } .fill.danger { background:#ef4444; }
+    .hearts { display:flex; gap:6px; margin-top:6px; }
+    .heart { width:22px; height:22px; fill:#ef4444; } .heart.lost { fill:none; stroke:#475569; stroke-width:2; }
+    .tag { font:700 .78rem monospace; padding:5px 10px; border-radius:6px; background:#1e293b; }
+    .arena { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .pad { height:128px; border-radius:14px; border:2px solid; color:#fff; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; font-weight:700; transition:transform .08s, box-shadow .12s; }
+    .pad small { font:500 .72rem monospace; opacity:.82; }
+    .p0 { background:#7f1d1d66; border-color:#ef4444; } .p0.lit { background:#ef4444; box-shadow:0 0 28px #ef4444; transform:scale(1.02); }
+    .p1 { background:#14532d66; border-color:#22c55e; } .p1.lit { background:#22c55e; box-shadow:0 0 28px #22c55e; transform:scale(1.02); }
+    .p2 { background:#1e3a8a66; border-color:#3b82f6; } .p2.lit { background:#3b82f6; box-shadow:0 0 28px #3b82f6; transform:scale(1.02); }
+    .p3 { background:#713f1266; border-color:#eab308; } .p3.lit { background:#facc15; color:#111; box-shadow:0 0 28px #facc15; transform:scale(1.02); }
+    .pad.ro { cursor:default; }
+    button.btn { background:#1e293b; color:var(--txt); border:1px solid var(--bdr); padding:9px 16px; border-radius:8px; font-weight:600; cursor:pointer; }
+    button.btn.pri { background:#0284c7; border-color:#38bdf8; }
+    .log { max-height:150px; overflow-y:auto; font:12px/1.45 monospace; background:#070c17; padding:8px 10px; border-radius:8px; margin-top:8px; }
+    .ov { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; }
+    .ov.show { display:flex; }
+    .modal { background:var(--card); border:1px solid var(--bdr); border-radius:14px; padding:24px; text-align:center; max-width:360px; width:90%; }
+    .modal h2 { margin-bottom:8px; } .modal p { color:var(--mut); margin-bottom:16px; }
+    @media (max-width:640px) { .hud { grid-template-columns:1fr 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="box row">
+    <div><h1>SIMON SAYS</h1><div class="sub">Intel 8086 (ESA 86/88-3) Controller × ESP32 I/O</div></div>
+    <div class="row">
+      <span id="b-mode" class="pill mode">CONNECTING</span>
+      <span id="b-esa" class="pill">8086: Waiting</span>
+      <span id="b-esp" class="pill">ESP32: Waiting</span>
+    </div>
+  </header>
+
+  <section class="hud">
+    <div class="box"><div class="lbl">Level</div><div class="val"><span id="v-lvl">1</span> / 10</div></div>
+    <div class="box"><div class="lbl">Score</div><div class="val" id="v-scr">0</div></div>
+    <div class="box"><div class="lbl">Lives</div><div class="hearts" id="v-hrt"></div></div>
+    <div class="box"><div class="lbl">Timer</div><div class="val" id="v-tm">0.0s</div><div class="bar"><div id="t-fill" class="fill"></div></div></div>
+  </section>
+
+  <section class="box row">
+    <span id="p-tag" class="tag">READY</span>
+    <span id="p-msg" style="flex:1">Press START to begin.</span>
+    <span id="p-seq" class="sub" style="font-family:monospace"></span>
+  </section>
+
+  <section class="box arena">
+    <button class="pad p0" data-c="0">RED<small>LED GPIO 25 · BTN GPIO 32</small></button>
+    <button class="pad p1" data-c="1">GREEN<small>LED GPIO 26 · BTN GPIO 33</small></button>
+    <button class="pad p2" data-c="2">BLUE<small>LED GPIO 27 · BTN GPIO 18</small></button>
+    <button class="pad p3" data-c="3">YELLOW<small>LED GPIO 14 · BTN GPIO 19</small></button>
+  </section>
+
+  <section class="row">
+    <div class="row">
+      <button class="btn pri" id="start">START NEW GAME</button>
+      <button class="btn" id="reset">RESET</button>
+      <button class="btn" id="ping">TEST LINKS</button>
+    </div>
+    <span id="hint" class="sub"></span>
+  </section>
+
+  <details class="box" open>
+    <summary style="cursor:pointer;font-size:.82rem;font-weight:600">Live Serial Protocol Monitor (8086 ↔ Bridge ↔ ESP32)</summary>
+    <div id="log" class="log"></div>
+  </details>
+</main>
+
+<div id="ov" class="ov"><div class="modal">
+  <h2 id="m-ttl">VICTORY</h2><p id="m-txt"></p>
+  <button class="btn pri" id="again">PLAY AGAIN</button>
+  <button class="btn" id="close">CLOSE</button>
+</div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const FREQ = [440, 523.25, 659.25, 783.99];
+let mode = "demo", lastLed = null, lastSeq = -1, dismissed = -1, ctx = null;
+
+for (let i = 0; i < 3; i++)
+  $("v-hrt").insertAdjacentHTML("beforeend", `<svg id="h${i}" class="heart" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`);
+
+function beep(f, ms = 170) {
+  if (mode !== "demo") return;
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+    o.type = "triangle"; o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.12, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + ms / 1000 + 0.02);
+  } catch (_) {}
+}
+
+const post = (p, b = {}) => fetch(p, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b) });
+$("start").onclick = $("again").onclick = () => { dismissed = -1; $("ov").classList.remove("show"); post("/start"); };
+$("reset").onclick = () => { $("ov").classList.remove("show"); post("/reset"); };
+$("ping").onclick  = () => post("/ping");
+$("close").onclick = () => { dismissed = lastSeq; $("ov").classList.remove("show"); };
+
+document.querySelectorAll(".pad").forEach((el) => el.onclick = () => {
+  if (mode === "demo") post("/press", { color: Number(el.dataset.c) });
+  else $("p-msg").textContent = "Hardware mode: press physical ESP32 buttons.";
+});
+window.onkeydown = (e) => { if (mode === "demo" && e.key >= "1" && e.key <= "4") post("/press", { color: Number(e.key) - 1 }); };
+
+function render(s) {
+  mode = s.mode;
+  $("b-mode").textContent = mode === "hardware" ? "DUAL-USB BRIDGE" : mode === "direct" ? "DIRECT MAX3232" : "DEMO SIMULATOR";
+  $("b-esa").className = "pill" + (s.esa_connected ? " ok" : ""); $("b-esa").textContent = s.esa_connected ? "8086: Online" : "8086: Waiting";
+  $("b-esp").className = "pill" + (s.esp_connected ? " ok" : ""); $("b-esp").textContent = s.esp_connected ? `ESP32: v${s.esp_version}` : "ESP32: Waiting";
+  $("v-lvl").textContent = s.level; $("v-scr").textContent = s.score;
+  for (let i = 0; i < 3; i++) $(`h${i}`).setAttribute("class", i < s.lives ? "heart" : "heart lost");
+  const tl = Number(s.time_left || 0), tt = Math.max(0.1, Number(s.time_total || 10));
+  $("v-tm").textContent = `${tl.toFixed(1)}s`;
+  const f = $("t-fill");
+  f.style.width = `${s.phase === "PLAY" ? Math.min(100, (tl / tt) * 100) : s.phase === "WATCH" ? 100 : 0}%`;
+  f.className = "fill" + (s.phase === "PLAY" && tl <= 2.5 ? " danger" : s.phase === "PLAY" && tl <= 5 ? " warn" : "");
+  $("p-tag").textContent = s.phase; $("p-msg").textContent = s.message || "";
+  $("p-seq").textContent = s.seq_len ? `${s.progress}/${s.seq_len}` : "";
+  $("hint").textContent = mode === "demo" ? "Demo: click pads or press keys 1-4." : "Hardware: 8086 controls game logic.";
+
+  document.querySelectorAll(".pad").forEach((el) => {
+    const c = Number(el.dataset.c);
+    el.classList.toggle("lit", s.active_led === c);
+    el.classList.toggle("ro", mode !== "demo");
+  });
+  if (s.active_led !== lastLed && s.active_led !== null) beep(FREQ[s.active_led]);
+  lastLed = s.active_led;
+  if (s.event_seq !== lastSeq) {
+    lastSeq = s.event_seq;
+    if (s.last_event === "BAD" || s.last_event === "TIMEOUT") beep(165, 280);
+    else if (s.last_event === "WIN") beep(659, 340);
+    else if (s.last_event === "LOSE") beep(130, 380);
+  }
+  if ((s.phase === "WIN" || s.phase === "GAMEOVER") && dismissed !== lastSeq) {
+    $("m-ttl").textContent = s.phase === "WIN" ? "VICTORY!" : "GAME OVER";
+    $("m-txt").textContent = `Final Score: ${s.score} / ${s.max_score} (Level ${s.level} / ${s.max_level})`;
+    $("ov").classList.add("show");
+  } else if (s.phase !== "WIN" && s.phase !== "GAMEOVER") $("ov").classList.remove("show");
+
+  const lb = $("log");
+  lb.innerHTML = (s.log || []).map((e) => `<div>[${e.t}] <b>${e.src}</b> ${String(e.msg).replace(/</g,"&lt;")}</div>`).join("");
+  lb.scrollTop = lb.scrollHeight;
+}
+
+(async function poll() {
+  try { const r = await fetch("/state", { cache:"no-store" }); if (r.ok) render(await r.json()); } catch (_) {}
+  setTimeout(poll, 80);
+})();
+</script>
+</body>
+</html>

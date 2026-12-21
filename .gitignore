@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Compiled test harnesses / binaries
+tests/mock_arduino/*.exe
+tests/mock_arduino/fw_v2
+tests/mock_arduino/fw_v3
+*.o
+*.obj
+
+# Build / packaging / OS artifacts
+*.zip
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*.docx
+*.tmp
+.vscode/
+.idea/
