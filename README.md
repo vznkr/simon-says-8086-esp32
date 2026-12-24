@@ -2,7 +2,7 @@
 
 **King Faisal University · College of Computer Sciences & Information Technology (CCSIT)**  
 **Course:** Computer Peripherals and Interfacing (`0923-412`, CRN `68488`, Term `144810`)  
-**Team:** Abdulelah Adel Alhinity (`223023047`), Bashar Ibrahem Farhat (`223039656`), Meshal Mohamed Alzwadi (`223048650`)  
+**Team:** Abdulelah Adel Alhinity, Bashar Ibrahem Farhat, Meshal Mohamed Alzwadi  
 **Supervised by:** Dr. Mohammed Faisal Siddiqe  
 **Repository:** [https://github.com/vznkr/simon-says-8086-esp32](https://github.com/vznkr/simon-says-8086-esp32)
 
