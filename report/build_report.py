@@ -538,27 +538,12 @@ def build_report() -> None:
     center_line("Computer Peripherals and Interfacing (0923-412)", 10.5, italic=True, after=28)
 
     center_line("Prepared by", 11.0, bold=True, after=8)
-    members = [
-        ("Abdulelah Adel Alhinity", "(223023047)"),
-        ("Bashar Ibrahem Farhat",   "(223039656)"),
-        ("Meshal Mohamed Alzwadi",  "(223048650)"),
-    ]
-    mtbl = doc.add_table(rows=len(members), cols=2)
-    mtbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    mtbl.autofit = False
-    set_borderless(mtbl)
-    for idx, (nm, sid) in enumerate(members):
-        c0, c1 = mtbl.rows[idx].cells
-        c0.width, c1.width = Inches(2.25), Inches(1.15)
-        set_cell_margins(c0, top=25, bottom=25, left=40, right=40)
-        set_cell_margins(c1, top=25, bottom=25, left=40, right=40)
-        p0, p1 = c0.paragraphs[0], c1.paragraphs[0]
-        p0.alignment, p1.alignment = WD_ALIGN_PARAGRAPH.RIGHT, WD_ALIGN_PARAGRAPH.LEFT
-        p0.paragraph_format.space_after = p1.paragraph_format.space_after = Pt(0)
-        r0, r1 = p0.add_run(nm), p1.add_run(sid)
-        r0.font.name = r1.font.name = "Times New Roman"
-        r0.font.size = r1.font.size = Pt(11.0)
-        r0.font.color.rgb = r1.font.color.rgb = C_BLACK
+    for nm in (
+        "Abdulelah Adel Alhinity",
+        "Bashar Ibrahem Farhat",
+        "Meshal Mohamed Alzwadi",
+    ):
+        center_line(nm, 11.0, after=3)
 
     center_line("Supervised by", 11.0, bold=True, before=22, after=6)
     center_line("Dr. Mohammed Faisal Siddiqe", 11.0, after=22)
