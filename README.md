@@ -150,5 +150,8 @@ python bridge.py --demo
 
 ## 6. Technical Report
 
-- **PDF Report:** [report/Simon_Says_8086_V3_Report.pdf](report/Simon_Says_8086_V3_Report.pdf)
-- **Word Report:** [report/Simon_Says_8086_V3_Report.docx](report/Simon_Says_8086_V3_Report.docx)
+- **PDF Report:** [report/Simon_Says_8086_V3_Report.pdf]([Uploading Simon_Says_8086_V3__Report.pdf…]([Simon_Says_8086_V3__Report.pdf](https://github.com/user-attachments/files/36822925/Simon_Says_8086_V3__Report.pdf)
+)
+)
+- **Word Report:** [report/Simon_Says_8086_V3_Report.docx]([Simon_Says_8086_V3__Report.docx](https://github.com/user-attachments/files/36822928/Simon_Says_8086_V3__Report.docx)
+)
